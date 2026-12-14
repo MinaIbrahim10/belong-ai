@@ -39,7 +39,8 @@ const server=createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store');
  if(req.url==='/healthz'){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({alive:true,connected,paused:store.paused()}));}
  if(!authorized(req)){res.writeHead(401);return res.end();}
-if(req.method==='GET'&&req.url==='/diagnostics/inbound'){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify(inboundDiagnostics));}
+if(req.method==='POST'&&req.url==='/diagnostics/release-buffer'){if(!connected||!socket?.ws?.isOpen){res.writeHead(409);return res.end();}const released=socket.ev.flush();res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({released,buffering:socket.ev.isBuffering()}));}
+if(req.method==='GET'&&req.url==='/diagnostics/inbound'){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({...inboundDiagnostics,buffering:socket?.ev?.isBuffering?.()??null,socket_open:socket?.ws?.isOpen??null,account_suffix:socket?.user?.id?.split(':')[0]?.split('@')[0]?.slice(-4)||null}));}
  if(req.method==='POST'&&req.url==='/pair'){
   if(!store.paused()||!qr||!socket||connected||stopped||pairingRequested){res.writeHead(409);return res.end('Pairing session unavailable');}
   let number='';
