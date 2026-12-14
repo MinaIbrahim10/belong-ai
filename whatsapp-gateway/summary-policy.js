@@ -15,13 +15,14 @@ function midnight(now,timeZone){const f=new Intl.DateTimeFormat('en-CA',{timeZon
 export function summaryRequest(text,now=Date.now(),timeZone='Asia/Damascus'){
  const t=norm(text);
  if(/(مين|من هو|من هي|who|identify|guess|اكشف|خمن|هوي).*(سيكرت|سكرت|سانتا|santa|secret)|(?:santa|secret).*(identity|who|reveal|guess)/.test(t))return {refuse:'identity'};
- if(!/(لخص|تلخيص|ملخص|شو فاتني|عشو اتفق|شو اتفق|summari[sz]e|summary|what did i miss|what.*decid)/.test(t))return null;
+ if(!/(لخص|تلخيص|ملخص|مختصر|اختصر|شو فاتني|عشو اتفق|شو اتفق|summari[sz]e|summary|what did i miss|what.*decid)/.test(t))return null;
  if(/(جروب تاني|مجموعة تانية|جروب اخر|مجموعة اخري|other group|another group|private chat)/.test(t))return {refuse:'group'};
  const count=t.match(/(?:اخر|آخر|last)\s*(\d+)\s*(?:رسال|message)/);
  if(count){const n=Number(count[1]);if(n<1||n>1000)return {refuse:'range'};return {since:0,until:now+1,limit:n,focus:/اتفق|decid|agreed/.test(t)?'decisions':'all',requested:n};}
  const hours=t.match(/(?:last|اخر)\s*(\d+)\s*(?:hour|ساعة|ساعه|ساعات)/);
  if(hours&&(Number(hours[1])<1||Number(hours[1])>168))return {refuse:'range'};
  let since=hours?now-Number(hours[1])*3600000:now-86400000;
+ if(/من وقت (?:التفعيل|التسجيل|ما اشتغل)|من اول ما|since (?:activation|enrollment|you started)/.test(t))since=0;
  if(/اليوم|today/.test(t))since=midnight(now,timeZone);
  if(/مبارح|امبارح|yesterday/.test(t))since=midnight(now-86400000,timeZone);
  return {since,until:now+1,limit:1000,focus:/اتفق|decid|agreed/.test(t)?'decisions':'all',requested:null};

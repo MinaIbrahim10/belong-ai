@@ -1,3 +1,4 @@
+import {searchRequest,searchArchive} from './history-search.js';
 import {attributionMetadata,renderAttribution} from './attribution.js';
 import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {extract,eligible,hash,normalize} from './policy.js';
@@ -70,13 +71,19 @@ if(action==='status'){const state=this.archive.state(g),stats=this.archive.stats
   if(!this.enabled)return false;
   if(!eligible(m,{groups:this.groups,botIds:[current.user?.id,current.user?.lid],sent:(group,id)=>this.archive.store.sent(hash(group+':'+id)),now:this.clock()}))return false;
   const text=extract(m).text.replace(/^\/belong\s*/i,'').replace(/@\d+/g,'').trim();
-  const request=summaryRequest(text,this.clock(),this.timeZone);if(!request)return false;
+  const search=searchRequest(text,this.clock(),this.timeZone);const summary=summaryRequest(text,this.clock(),this.timeZone);const request=search?.refuse?search:(summary||search);if(!request)return false;
   const g=m.key.remoteJid;
   if(!this.archive.store.claim(hash(g+':'+m.key.id)))return true;
   if(!this.limiter.take('summary-invoke:'+hash(g+':'+m.key.participant),4,60000)||!this.limiter.take('summary-notices:'+hash(g),12,60000))return true;
-  const reply=text=>active()?this.send(current,g,text):Promise.resolve();
+  let searchAnswer='';const reply=text=>active()?this.send(current,g,searchAnswer?searchAnswer+'\n\n'+text:text):Promise.resolve();
   if(request.refuse){await reply(request.refuse==='identity'?'ما بكشف ولا بخمن هويات المشاركين.':request.refuse==='group'?'بقدر لخص رسائل هالجروب فقط.':'اطلب لحد 1000 رسالة او اخر 168 ساعة ضمن مدة الاحتفاظ.');return true;}
   const state=this.archive.state(g);if(!state?.enabled||!state.enrolled){await reply('التلخيص مو مفعل بموافقة هالجروب. خلي الادمن يسجل الجروب وياكد موافقة الاعضاء اول.');return true;}
+  if(search&&!search.refuse){
+   if(!this.limiter.take('history-search-user:'+hash(g+':'+m.key.participant),4,600000)||!this.limiter.take('history-search-group:'+hash(g),12,600000)){await reply('وصلنا حد البحث بهالجروب مؤقتا. جرب بعد عشر دقايق. البحث ما بيستهلك طلبات المودل.');return true;}
+   try{searchAnswer=await searchArchive(this.archive,g,search,{timeZone:this.timeZone,excludeId:m.key.id});}catch{log('history_search_failed');await reply('ما قدرت كمل البحث هلق. ما رح اخترع نتيجة.');return true;}
+   if(!searchAnswer||!active())return true;
+   if(!summary||search.clarify){await this.send(current,g,searchAnswer);return true;}
+  }
   if(this.running){await reply('في طلب تلخيص قيد التنفيذ هلق. جرب بعد ما يخلص.');return true;}
 
   const messages=this.archive.select(g,request),rows=summaryRows(messages);

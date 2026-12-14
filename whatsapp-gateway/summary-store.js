@@ -43,6 +43,12 @@ export class SummaryStore {
   this.clean();const state=this.state(group);if(!state?.enabled||!state.enrolled)return [];
   return this.db.prepare('SELECT body FROM summary_messages WHERE g=? AND ts>=? AND ts<? ORDER BY ts DESC,id DESC LIMIT ?').all(hash(group),Math.max(since,state.consent_at),until,Math.min(1000,Math.max(1,limit))).reverse().map(row=>this.store.unseal(row.body));
  }
+ searchPage(group,{since=0,until=this.clock()+1,cursor=null}={}){
+  this.clean();const state=this.state(group);if(!state?.enabled||!state.enrolled)return [];
+  const low=Math.max(since,state.consent_at),g=hash(group);
+  const rows=cursor?this.db.prepare('SELECT id,ts,body FROM summary_messages WHERE g=? AND ts>=? AND ts<? AND (ts>? OR (ts=? AND id>?)) ORDER BY ts,id LIMIT 200').all(g,low,until,cursor.ts,cursor.ts,cursor.id):this.db.prepare('SELECT id,ts,body FROM summary_messages WHERE g=? AND ts>=? AND ts<? ORDER BY ts,id LIMIT 200').all(g,low,until);
+  return rows.map(row=>({cursor:{ts:row.ts,id:row.id},message:this.store.unseal(row.body)}));
+ }
  stats(group){this.clean();return this.db.prepare('SELECT count(*) AS count,min(ts) AS oldest,max(ts) AS newest FROM summary_messages WHERE g=?').get(hash(group));}
  cached(group,key){const row=this.db.prepare('SELECT body FROM summary_cache WHERE g=? AND k=? AND expires>?').get(hash(group),key,this.clock());return row?this.store.unseal(row.body):null;}
  cache(group,key,answer,epoch){if(this.state(group)?.epoch!==epoch||!this.state(group)?.enabled)return false;
