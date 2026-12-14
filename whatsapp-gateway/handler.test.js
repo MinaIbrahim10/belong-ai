@@ -14,3 +14,10 @@ test('history append is not answered',async()=>{const f=fixture();const e=event(
 test('pause during generation cancels reply',async()=>{let f;f=fixture(async()=>{f.stop();return 'late';});await f.handler(event());assert.equal(f.out.length,0);});
 test('backend outage sends one safe fallback',async()=>{const f=fixture(async()=>{throw Error('private token must not leak');});await f.handler(event());assert.match(f.out[0].text,/عطل/);assert.ok(!f.out[0].text.includes('token'));});
 test('flood is limited',async()=>{const f=fixture();for(let i=0;i<10;i++)await f.handler(event(String(i)));assert.equal(f.out.length,4);});
+
+test('busy sends one notice and rejects unauthorized traffic',async()=>{
+let finish;const f=fixture(()=>new Promise(resolve=>{finish=resolve;}));const first=f.handler(event('first'));
+await f.handler(event('bad','other@g.us'));assert.equal(f.out.length,0);
+await f.handler(event('second'));await f.handler(event('third'));assert.equal(f.out.length,1);assert.match(f.out[0].text,/عم حضر/);
+finish('done');await first;assert.equal(f.out.length,2);
+});
