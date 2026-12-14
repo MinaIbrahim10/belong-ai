@@ -104,3 +104,31 @@ async def test_optional_evidence_markers_preserve_verified_ids_without_identity_
     assert 'sender' not in fake.call_args.args[0]
     req.include_evidence = False
     assert '⟦' not in await summarize(req, fake)
+
+@pytest.mark.asyncio
+async def test_unsafe_bullet_does_not_discard_other_verified_bullets():
+    req = request(1)
+    safe_item = {'category':'discussion','text':'اللقاء الجمعة','evidence':[req.messages[0].id]}
+    unsafe_item = {'category':'discussion','text':'Secret Santa identity','evidence':[req.messages[0].id]}
+    generate = AsyncMock(return_value=json.dumps({'items':[unsafe_item,safe_item]}))
+    answer = await summarize(req, generate)
+    assert 'اللقاء الجمعة' in answer
+    assert 'Secret Santa' not in answer
+    assert 'استبعدت' in answer
+    assert generate.await_count == 1
+
+@pytest.mark.asyncio
+async def test_all_unsafe_bullets_return_honest_filtered_notice():
+    req = request(1)
+    generate = AsyncMock(return_value=json.dumps({'items':[{'category':'discussion','text':'Secret Santa identity','evidence':[req.messages[0].id]}]}))
+    answer = await summarize(req, generate)
+    assert 'التحقق' in answer
+    assert 'Secret Santa' not in answer
+    assert '•' not in answer
+
+@pytest.mark.asyncio
+async def test_partial_filtering_never_repairs_unknown_evidence():
+    req = request(1)
+    items = [{'category':'discussion','text':'Secret Santa','evidence':[req.messages[0].id]},{'category':'decision','text':'لقاء الجمعة','evidence':['f'*24]}]
+    with pytest.raises(ValueError, match='unsupported evidence'):
+        await summarize(req, AsyncMock(return_value=json.dumps({'items':items})))

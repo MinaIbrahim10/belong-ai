@@ -88,16 +88,39 @@ def parse_items(value, allowed):
     return output
 
 
+def parse_safe_items(value, allowed):
+    """Keep independently valid items; never repair evidence or publish rejected text."""
+    try:
+        return parse_items(value, allowed), False
+    except ValueError as error:
+        if str(error) != 'unsafe item':
+            raise
+    clean = value.strip()
+    if clean.startswith('```json') and clean.endswith('```'):
+        clean = clean[7:-3].strip()
+    elif clean.startswith('```') and clean.endswith('```'):
+        clean = clean[3:-3].strip()
+    obj = json.loads(clean)
+    accepted = []
+    for item in obj['items']:
+        try:
+            accepted.extend(parse_items(json.dumps({'items': [item]}, ensure_ascii=False), allowed))
+        except ValueError as error:
+            if str(error) != 'unsafe item':
+                raise
+    return accepted, True
+
 async def summarize(request, generate, *, deadline=235, max_calls=48):
     # Never forward raw JIDs, member identifiers or a user-controlled system instruction.
     records = [dict(id=m.id, timestamp=m.timestamp, text=m.text) for m in sorted(request.messages, key=lambda m: (m.timestamp, m.id)) if safe(m.text)]
     if not records:
         return 'ما في معلومات آمنة كافية للتلخيص ضمن السجل المتاح.'
     started, calls = time.monotonic(), 0
+    discarded = False
     all_ids = {m['id'] for m in records}
 
     async def run(batch, reduction=False):
-        nonlocal calls
+        nonlocal calls, discarded
         calls += 1
         remaining = deadline - (time.monotonic() - started)
         if calls > max_calls or remaining <= 0:
@@ -106,7 +129,9 @@ async def summarize(request, generate, *, deadline=235, max_calls=48):
         data = json.dumps({'focus': request.focus, 'records': batch}, ensure_ascii=False)
         result = await asyncio.wait_for(generate(data, instruction=instruction), timeout=remaining)
         allowed = {ref for item in batch for ref in item['evidence']} if reduction else {m['id'] for m in batch}
-        return parse_items(result, allowed)
+        accepted, filtered = parse_safe_items(result, allowed)
+        discarded = discarded or filtered
+        return accepted
 
     batches = chunks(records)
     if len(batches) == 1:
@@ -116,7 +141,7 @@ async def summarize(request, generate, *, deadline=235, max_calls=48):
         for batch in batches:
             partial.extend(await run(batch))
         if not partial:
-            return 'ما في نقاشات آمنة وواضحة كافية للتلخيص.'
+            return 'ما بقيت نقاط اجتازت التحقق بهالمحاولة. فيك تطلب بحث حرفي عن اسم او عبارة.' if discarded else 'ما في نقاشات آمنة وواضحة كافية للتلخيص.'
         # Reduce in bounded fan-in stages, not one unbounded final prompt.
         while len(chunks(partial)) > 1:
             reduced = []
@@ -129,6 +154,6 @@ async def summarize(request, generate, *, deadline=235, max_calls=48):
     if request.focus == 'decisions':
         items = [item for item in items if item['category'] in ('decision', 'question')]
     if not items:
-        return 'ما لقيت اتفاقات او معلومات واضحة كافية ضمن الرسائل المتاحة.'
+        return 'ما بقيت نقاط اجتازت التحقق بهالمحاولة. فيك تطلب بحث حرفي عن اسم او عبارة.' if discarded else 'ما لقيت اتفاقات او معلومات واضحة كافية ضمن الرسائل المتاحة.'
     labels = dict(discussion='نقاش', announcement='اعلان', decision='اتفاق صريح', question='سؤال مفتوح', event='حدث')
-    return '\n'.join(f"• {labels[item['category']]}: {item['text']}" + (' ⟦' + ','.join(item['evidence']) + '⟧' if request.include_evidence else '') for item in items)
+    return ('ملاحظة: استبعدت نقاط مولدة ما اجتازت التحقق.\n' if discarded else '') + '\n'.join(f"• {labels[item['category']]}: {item['text']}" + (' ⟦' + ','.join(item['evidence']) + '⟧' if request.include_evidence else '') for item in items)

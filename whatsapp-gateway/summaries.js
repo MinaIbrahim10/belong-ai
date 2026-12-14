@@ -95,6 +95,7 @@ if(action==='status'){const state=this.archive.state(g),stats=this.archive.stats
 const blocked=this.archive.takeSummaryBudget(g,m.key.participant,this.limits);if(blocked){const label={user:'طلباتك الشخصية',group:'طلبات هالجروب',daily:'الحد اليومي للبوت'}[blocked.scope];await reply('وصلنا حد '+label+'. جرب بعد حوالي '+Math.ceil(blocked.seconds/60)+' دقيقة. هاد حد داخلي لحماية الحصة المجانية.');return true;}
   this.running=true;
   try{
+   if(active()&&bounded.length>50)await this.send(current,g,'عم حضر ملخص الرسائل هلق. ممكن ياخد شوي خصوصي اذا السجل طويل. لا تعيد الطلب لحد ما رد عليك.');
    let result=await summarize({group:hash(g),focus:request.focus,messages:bounded,include_evidence:attribution});if(attribution)result=renderAttribution(result,messages);
    if(!active()||this.archive.state(g)?.epoch!==state.epoch||!this.archive.state(g)?.enabled||bounded.some(row=>row.timestamp+Math.min(this.archive.retentionDays,state.retention_days)*86400000<=this.clock()))return true;
    if(!safeSummary(result))throw Error('unsafe_summary');
