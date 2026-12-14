@@ -31,7 +31,7 @@ const enrollment=new Enrollment();
 const summaryEnrollment=new Enrollment();
 const baseGroups=new Set(groups);
 const summaryArchive=new SummaryStore(store,{retentionDays:env.SUMMARY_RETENTION_DAYS,maxPerGroup:env.SUMMARY_MAX_PER_GROUP});
-const summaries=new Summaries({archive:summaryArchive,enrollment:summaryEnrollment,groups,baseGroups,limiter,enabled:env.SUMMARIES_ENABLED==='true',timeZone:env.SUMMARY_TIMEZONE||'Asia/Damascus',adminIds:(env.SUMMARY_ADMIN_IDS||'').split(',').filter(Boolean)});
+const summaries=new Summaries({archive:summaryArchive,enrollment:summaryEnrollment,groups,baseGroups,limiter,enabled:env.SUMMARIES_ENABLED==='true',timeZone:env.SUMMARY_TIMEZONE||'Asia/Damascus',adminIds:(env.SUMMARY_ADMIN_IDS||'').split(',').filter(Boolean),limits:{user:Number(env.SUMMARY_USER_LIMIT||4),group:Number(env.SUMMARY_GROUP_LIMIT||8),daily:Number(env.SUMMARY_DAILY_LIMIT||100)}});
 setInterval(()=>summaryArchive.clean(),60000).unref();
 function authorized(req){const a=Buffer.from(req.headers.authorization||''),b=Buffer.from('Bearer '+env.ADMIN_TOKEN);return a.length===b.length&&timingSafeEqual(a,b);}
 const inboundDiagnostics={events:0,notify:0,append:0,group:0,own:0,fresh:0,stale:0};

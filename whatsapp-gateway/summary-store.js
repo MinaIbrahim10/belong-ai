@@ -28,12 +28,12 @@ export class SummaryStore {
  purge(group){const g=hash(group);for(const t of ['summary_messages','summary_cache'])this.db.prepare(`DELETE FROM ${t} WHERE g=?`).run(g);
   this.db.prepare('UPDATE summary_groups SET epoch=? WHERE g=?').run(randomBytes(16).toString('hex'),g);
  }
- clean(){const now=this.clock();this.db.prepare('DELETE FROM summary_messages WHERE expires<=? OR ts<=?').run(now,now-this.retentionDays*86400000);this.db.prepare('DELETE FROM summary_cache WHERE expires<=?').run(now);}
- add(group,{id,sender,timestamp,text}){
+ clean(){const now=this.clock();this.db.prepare("DELETE FROM control WHERE k LIKE 'summary-budget-%' AND json_valid(v) AND json_extract(v,'$.end')<=?").run(now);this.db.prepare('DELETE FROM summary_messages WHERE expires<=? OR ts<=?').run(now,now-this.retentionDays*86400000);this.db.prepare('DELETE FROM summary_cache WHERE expires<=?').run(now);}
+ add(group,{id,sender,timestamp,text,displayName=null,replyTo=null}){
   const state=this.state(group),now=this.clock(),ts=Number(timestamp);
   if(!state?.enrolled||!state.enabled||typeof id!=='string'||!id||typeof sender!=='string'||!sender||typeof text!=='string'||!text.trim()||text.length>4000||!Number.isSafeInteger(ts)||ts<state.consent_at||ts>now+30000||ts<=now-this.retentionDays*86400000)return false;
   const g=hash(group),key=hash(id),expires=ts+Math.min(this.retentionDays,state.retention_days)*86400000;
-  const changed=this.db.prepare('INSERT OR IGNORE INTO summary_messages VALUES (?,?,?,?,?)').run(g,key,ts,expires,this.store.seal({group,id,sender,timestamp:ts,text})).changes===1;
+  const changed=this.db.prepare('INSERT OR IGNORE INTO summary_messages VALUES (?,?,?,?,?)').run(g,key,ts,expires,this.store.seal({group,id,sender,timestamp:ts,text,displayName,replyTo})).changes===1;
   if(changed){this.db.prepare('DELETE FROM summary_cache WHERE g=?').run(g);
    this.db.prepare('DELETE FROM summary_messages WHERE g=? AND id IN (SELECT id FROM summary_messages WHERE g=? ORDER BY ts DESC,id DESC LIMIT -1 OFFSET ?)').run(g,g,this.maxPerGroup);}
   return changed;
@@ -47,4 +47,22 @@ export class SummaryStore {
  cached(group,key){const row=this.db.prepare('SELECT body FROM summary_cache WHERE g=? AND k=? AND expires>?').get(hash(group),key,this.clock());return row?this.store.unseal(row.body):null;}
  cache(group,key,answer,epoch){if(this.state(group)?.epoch!==epoch||!this.state(group)?.enabled)return false;
   this.db.prepare('INSERT OR REPLACE INTO summary_cache VALUES (?,?,?,?)').run(hash(group),key,this.clock()+120000,this.store.seal(answer));return true;}
+ attribution(group){return this.db.prepare('SELECT v FROM control WHERE k=?').get('summary-attribution:'+hash(group))?.v==='true';}
+ setAttribution(group,enabled){
+  if(!this.state(group)?.enabled)throw Error('inactive_summary_group');
+  this.db.prepare('INSERT OR REPLACE INTO control(k,v) VALUES (?,?)').run('summary-attribution:'+hash(group),String(enabled));
+  this.db.prepare('DELETE FROM summary_cache WHERE g=?').run(hash(group));
+  this.db.prepare('UPDATE summary_groups SET epoch=? WHERE g=?').run(randomBytes(16).toString('hex'),hash(group));
+ }
+ takeSummaryBudget(group,sender,limits){
+  const now=this.clock(),specs=[['user','summary-budget-user:'+hash(group+':'+sender),limits.user,600000],['group','summary-budget-group:'+hash(group),limits.group,600000],['daily','summary-budget-global',limits.daily,86400000]];
+  this.db.exec('BEGIN IMMEDIATE');
+  try{const counters=specs.map(([scope,key,max,window])=>{const raw=this.db.prepare('SELECT v FROM control WHERE k=?').get(key);let count=raw?JSON.parse(raw.v):null;if(!count||count.end<=now)count={n:0,end:now+window};return {scope,key,max,count};});
+   const blocked=counters.find(c=>c.count.n>=c.max);
+   if(blocked){this.db.exec('ROLLBACK');return {scope:blocked.scope,seconds:Math.max(1,Math.ceil((blocked.count.end-now)/1000))};}
+   for(const c of counters)this.db.prepare('INSERT OR REPLACE INTO control(k,v) VALUES (?,?)').run(c.key,JSON.stringify({...c.count,n:c.count.n+1}));
+   this.db.exec('COMMIT');return null;
+  }catch(e){this.db.exec('ROLLBACK');throw e;}
+ }
+
 }

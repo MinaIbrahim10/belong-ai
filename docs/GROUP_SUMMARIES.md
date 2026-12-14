@@ -190,3 +190,15 @@ with 501 synthetic incoming messages, a 500-message hierarchical summary and
 scoped unenrollment/deletion. It never accesses live group content or API keys.
 Live WhatsApp delivery, real Cloudflare summary quality/latency and the production
 volume migration still need an authorized staging run after live-source recovery.
+
+
+### Sender attribution (optional per group)
+A current subgroup administrator enables it with:
+
+display command: /belong summary attribution on
+Disable display with: /belong summary attribution off
+
+Only after opt-in, new supported messages retain a bounded, sanitized WhatsApp display name and a reply message ID inside the existing encrypted archive. Display names are user-controlled labels, not verified identities. Earlier unnamed records use local member aliases. The model receives sanitized text and hashed evidence IDs, never sender IDs or display-name metadata. Verified evidence IDs are mapped locally to message authors. A direct reply is attributed only when its target is a safe retained message in the same selected group/window. Otherwise the target is explicitly unavailable. Names appearing in prose are not used to identify an author or recipient. Secret Santa identity/assignment filters remain enforced. Attribution may fail closed; coded identities and every adversarial wording cannot be guaranteed detectable. Group members must be informed before an administrator opts in.
+
+### Summary budgets
+Gateway environment variables: SUMMARY_USER_LIMIT=4 and SUMMARY_GROUP_LIMIT=8 per ten minutes, SUMMARY_DAILY_LIMIT=100 across the bot per rolling 24 hours. These are internal ceilings, not Cloudflare entitlements or guaranteed free inference capacity. Validation bounds are 1–10, 1–20, and 1–100 respectively. Budget reservations are atomic and persisted in encrypted-session SQLite control state; restarting does not reset them. The response identifies the blocked scope and approximate retry interval. Cached summaries and insufficient-history requests do not spend model-request budget. One model summary job at a time remains enforced. Existing Cloudflare account quotas and backend call/time budgets continue to apply; no billing plan is changed. A single summary can require multiple inference calls when chunking. A budget rejection can therefore occur independently of provider quota errors.

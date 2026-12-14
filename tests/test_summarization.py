@@ -93,3 +93,14 @@ async def test_cloudflare_summary_requests_strict_schema_without_changing_chat(m
         assert 'reasoning_effort' not in payload
         await app.generate('ordinary')
         assert 'response_format' not in post.call_args.kwargs['json']
+
+@pytest.mark.asyncio
+async def test_optional_evidence_markers_preserve_verified_ids_without_identity_metadata():
+    req = request(1)
+    req.include_evidence = True
+    fake = AsyncMock(return_value=json.dumps({'items':[{'category':'discussion','text':'موعد اللقاء الجمعة','evidence':[req.messages[0].id]}]}))
+    answer = await summarize(req, fake)
+    assert '⟦' + req.messages[0].id + '⟧' in answer
+    assert 'sender' not in fake.call_args.args[0]
+    req.include_evidence = False
+    assert '⟦' not in await summarize(req, fake)

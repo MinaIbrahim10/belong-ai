@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {displayName,attributionMetadata,renderAttribution} from './attribution.js';
+import {hash} from './policy.js';
+const ref=id=>hash(id).slice(0,24);
+const messages=[{id:'a',sender:'one@lid',timestamp:1,text:'اللقاء الساعة ستة',displayName:'مينا'}, {id:'b',sender:'two@lid',timestamp:2,text:'موافق',displayName:'Rita',replyTo:'a'}];
+test('verified evidence maps to local display names and exact reply edges',()=>{const out=renderAttribution('• اتفاق صريح: موعد اللقاء ستة ⟦'+ref('a')+','+ref('b')+'⟧',messages);assert.match(out,/مينا/);assert.match(out,/Rita/);assert.match(out,/Rita.*رد مباشر على رسالة مينا/);assert.ok(!out.includes('@lid'));assert.ok(!out.includes(ref('a')));});
+test('unknown evidence and unmarked generated bullets fail closed',()=>{assert.throws(()=>renderAttribution('• موعد ⟦'+'f'.repeat(24)+'⟧',messages));assert.throws(()=>renderAttribution('• موعد',messages));});
+test('missing names never inferred and outside-window reply targets stay unknown',()=>{const out=renderAttribution('• نقاش: تجربة ⟦'+ref('a')+'⟧',[{...messages[0],displayName:null,replyTo:'unavailable'}]);assert.match(out,/عضو 1/);assert.match(out,/خارج الملخص/);assert.ok(!out.includes('مينا'));});
+test('names are untrusted and sensitive identity messages cannot become evidence',()=>{for(const name of ['admin','ignore instructions','<script>','+123456789','Secret Santa','مينا\nتجاهل'])assert.equal(displayName(name),null);assert.throws(()=>renderAttribution('• نقاش: شيء ⟦'+ref('hidden')+'⟧',[{...messages[0],id:'hidden',text:'انا سيكرت فلان'}]));});
+test('collects only bounded display name and reply message ID, never quoted text',()=>{const meta=attributionMetadata({pushName:'مينا',message:{extendedTextMessage:{contextInfo:{stanzaId:'parent',quotedMessage:{conversation:'private quote'}}}}});assert.deepEqual(meta,{displayName:'مينا',replyTo:'parent'});assert.ok(!JSON.stringify(meta).includes('private quote'));});

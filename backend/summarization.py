@@ -38,6 +38,7 @@ class SummaryMessage(BaseModel):
 class SummaryRequest(BaseModel):
     group: str = Field(pattern=r'^[a-f0-9]{64}$')
     focus: Literal['all', 'decisions'] = 'all'
+    include_evidence: bool = False
     messages: list[SummaryMessage] = Field(min_length=1, max_length=1000)
 
     @model_validator(mode='after')
@@ -130,4 +131,4 @@ async def summarize(request, generate, *, deadline=235, max_calls=48):
     if not items:
         return 'ما لقيت اتفاقات او معلومات واضحة كافية ضمن الرسائل المتاحة.'
     labels = dict(discussion='نقاش', announcement='اعلان', decision='اتفاق صريح', question='سؤال مفتوح', event='حدث')
-    return '\n'.join(f"• {labels[item['category']]}: {item['text']}" for item in items)
+    return '\n'.join(f"• {labels[item['category']]}: {item['text']}" + (' ⟦' + ','.join(item['evidence']) + '⟧' if request.include_evidence else '') for item in items)
