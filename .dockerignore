@@ -1,7 +1,13 @@
 .git
-.env
+.env*
+!.env.example
 state
 secrets
 **/node_modules
 **/__pycache__
 **/.pytest_cache
+
+**/*.sqlite*
+**/*.db*
+**/*.log
+qr*

@@ -6,6 +6,8 @@ import {timingSafeEqual} from 'node:crypto';
 import {createHandler} from './handler.js';
 import {Enrollment} from './enrollment.js';
 import {Store} from './store.js';
+import {SummaryStore} from './summary-store.js';
+import {Summaries,summaryCall} from './summaries.js';
 import {eligible,extract,hash,Limiter,backendCall,reconnectDelay} from './policy.js';
 process.umask(0o077);
 const env=process.env;
@@ -22,6 +24,11 @@ let socket,qr=null,connected=false,stopped=false,attempt=0,timer;
 const cleaner=setInterval(()=>store.clean(),60000);cleaner.unref();
 const limiter=new Limiter();
 const enrollment=new Enrollment();
+const summaryEnrollment=new Enrollment();
+const baseGroups=new Set(groups);
+const summaryArchive=new SummaryStore(store,{retentionDays:env.SUMMARY_RETENTION_DAYS,maxPerGroup:env.SUMMARY_MAX_PER_GROUP});
+const summaries=new Summaries({archive:summaryArchive,enrollment:summaryEnrollment,groups,baseGroups,limiter,enabled:env.SUMMARIES_ENABLED==='true',timeZone:env.SUMMARY_TIMEZONE||'Asia/Damascus',adminIds:(env.SUMMARY_ADMIN_IDS||'').split(',').filter(Boolean)});
+setInterval(()=>summaryArchive.clean(),60000).unref();
 function authorized(req){const a=Buffer.from(req.headers.authorization||''),b=Buffer.from('Bearer '+env.ADMIN_TOKEN);return a.length===b.length&&timingSafeEqual(a,b);}
 const server=createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store');
@@ -44,6 +51,8 @@ const server=createServer(async(req,res)=>{
   }catch{if(!res.headersSent)res.writeHead(502);return res.end('Pairing failed');}
  }
  if(req.method==='GET'&&req.url==='/qr'&&qr){res.setHeader('Content-Type','image/png');return res.end(await QRCode.toBuffer(qr));}
+ if(req.method==='POST'&&req.url==='/summary/enroll'){if(!connected||stopped||store.paused()||!summaries.enabled){res.writeHead(409);return res.end('active linked gateway and feature flag required');}res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(summaries.start()));}
+ if(req.method==='GET'&&req.url==='/summary/enrollment'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(summaryEnrollment.status()));}
  if(req.method==='POST'&&req.url==='/enroll'){if(!store.paused()){res.writeHead(409);return res.end('pause first');}res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(enrollment.start()));}
  if(req.method==='GET'&&req.url==='/enrollment'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(enrollment.status()));}
  if(req.method==='POST'&&req.url==='/pause'){store.pause(true);res.end('paused');return;}
@@ -56,7 +65,7 @@ async function connect(){
  if(stopped)return;
  pairingRequested=false;
  const {state,saveCreds}=store.auth();
- socket=makeWASocket({auth:state,logger:silent,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,markOnlineOnConnect:false,shouldIgnoreJid:jid=>jid.endsWith('@g.us')&&!groups.has(jid)&&!enrollment.active(),getMessage:async()=>undefined});
+ socket=makeWASocket({auth:state,logger:silent,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,markOnlineOnConnect:false,shouldIgnoreJid:jid=>jid.endsWith('@g.us')&&!groups.has(jid)&&!enrollment.active()&&!summaryEnrollment.active(),getMessage:async()=>undefined});
  const current=socket;
  current.ev.on('creds.update',()=>{try{saveCreds();}catch{store.pause(true);stopped=true;current.end(undefined);log('session_save_failed');}});
  current.ev.on('connection.update',u=>{
@@ -72,7 +81,9 @@ async function connect(){
   }
  });
  current.ev.on('messages.upsert',({messages,type})=>{if(store.paused())for(const m of messages)enrollment.accept(m,type);});
+ current.ev.on('messages.delete',update=>{if(!summaries.enabled||!update.keys)return;for(const key of update.keys)if(typeof key.remoteJid==='string'&&typeof key.id==='string'){try{summaryArchive.deleteMessage(key.remoteJid,key.id);}catch{log('summary_delete_failed');}}});
  current.ev.on('messages.upsert',createHandler({current,groups,store,limiter,
+  summaries,summarize:payload=>summaryCall(env.BACKEND_URL||'http://backend:8000',env.INTERNAL_TOKEN,payload),
   active:()=>!stopped&&!store.paused()&&connected&&current===socket,
   answer:(text,conversation)=>backendCall(env.BACKEND_URL||'http://backend:8000',env.INTERNAL_TOKEN,text,fetch,conversation),log}));
 }

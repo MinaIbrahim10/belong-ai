@@ -30,7 +30,7 @@ def curated(text):
     if any(q in normalized for q in ['مين المسوول عنا','مين المسوولة عنا','مين مسوول الشبيبة','مين مسوولة الشبيبة','مين المسوول عن belong','مين المسوولة عن belong']):
         return 'طبعا الاخت فيفيان فيفو القمر 🌙❤️'
     return None
-async def generate(text, instruction=None, sources=None):
+async def generate(text, instruction=None, sources=None, response_schema=None):
     provider=os.getenv('LLM_PROVIDER','disabled')
     if provider=='disabled':return FALLBACK
     key=os.getenv('LLM_API_KEY','')
@@ -62,6 +62,11 @@ async def generate(text, instruction=None, sources=None):
     if provider == 'cloudflare' and is_planner:
         payload['max_tokens']=512
         payload['response_format']={'type':'json_schema','json_schema':{'name':'bible_references','strict':True,'schema':{'type':'array','maxItems':2,'items':{'type':'object','properties':{'book':{'type':'string','enum':list(BOOKS)},'chapter':{'type':'integer','minimum':1},'start':{'type':'integer','minimum':1},'end':{'type':'integer','minimum':1}},'required':['book','chapter','start','end'],'additionalProperties':False}}}}
+    if response_schema is not None:
+        payload['max_tokens']=1400
+        payload['temperature']=0.2
+        if provider=='cloudflare':
+            payload['response_format']={'type':'json_schema','json_schema':{'name':'group_summary','strict':True,'schema':response_schema}}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(35, connect=5),follow_redirects=False) as client:
             # One bounded retry for a transient gateway failure; no retry on quota/auth errors.
@@ -81,7 +86,7 @@ async def generate(text, instruction=None, sources=None):
             if not answer or '<think>' in answer:return FALLBACK
             if instruction is None and explicit_references(answer):
                 return UNKNOWN
-            return answer[:1600]
+            return answer[:6000] if response_schema is not None else answer[:1600]
     except (httpx.HTTPError,KeyError,ValueError,TypeError) as exc:
         print("LLM_FAILURE", type(exc).__name__, "status", getattr(getattr(exc,"response",None),"status_code",None), flush=True)
         return FALLBACK
@@ -194,3 +199,27 @@ async def respond(request:Request,authorization:str=Header(default='')):
                 HISTORY.pop(next(iter(HISTORY)))
             HISTORY[request.conversation] = (now + 300, (previous + [{'role':'user','content':request.text},{'role':'assistant','content':answer}])[-4:])
         return {'answer':answer,'mode':'generated-or-fallback'}
+
+# Group archive remains in the gateway SQLite store; this endpoint is stateless.
+from backend.summarization import SummaryRequest, SUMMARY_SCHEMA, summarize as summarize_group
+summary_gate = asyncio.Semaphore(1)
+
+async def generate_summary(text, instruction=None):
+    return await generate(text, instruction=instruction, response_schema=SUMMARY_SCHEMA)
+
+@app.post('/summarize')
+async def summarize_endpoint(request:SummaryRequest,authorization:str=Header(default='')):
+    if not secrets.compare_digest(authorization,'Bearer '+TOKEN):
+        raise HTTPException(401)
+    if os.getenv('SUMMARIES_ENABLED') != 'true':
+        raise HTTPException(403)
+    if summary_gate.locked():
+        raise HTTPException(429)
+    async with summary_gate:
+        try:
+            answer = await asyncio.wait_for(summarize_group(request, generate_summary), timeout=235)
+            return {'answer':answer}
+        except (TimeoutError, ValueError, TypeError, KeyError):
+            # Only a fixed code; no prompt text, member IDs, token or provider body.
+            print('summary_failed', flush=True)
+            raise HTTPException(503, detail='summary_unavailable')
