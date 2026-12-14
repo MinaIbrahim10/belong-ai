@@ -13,3 +13,7 @@ Reconnection uses bounded exponential delay; logout, forbidden, replaced-session
 The protocol adapter is isolated in `whatsapp-gateway/src.js`; pure message decisions and handling have independent tests. Replacement with a future official existing-group API does not require rewriting the backend.
 
 The theology preferences file records proposed denomination/leadership approval metadata. It does not automatically change doctrine; approved content and prompt edits are reviewed in Git. Runtime web research is deliberately disabled.
+
+## Optional consented group summarization
+
+See [group summary deployment and privacy guide](GROUP_SUMMARIES.md). This feature is off by default; legacy enrolled groups do not gain passive collection. Deployment must reconcile uncommitted live source first.

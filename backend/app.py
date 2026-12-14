@@ -27,7 +27,7 @@ def curated(text):
         return '😂 صاحي، بس ما عندي جدول اجتماعات موثّق لحتى أعطيك موعد. تأكد من مسؤول الشبيبة.'
 
     return None
-async def generate(text, instruction=None, sources=None):
+async def generate(text, instruction=None, sources=None, response_schema=None):
     provider=os.getenv('LLM_PROVIDER','disabled')
     if provider=='disabled':return FALLBACK
     key=os.getenv('LLM_API_KEY','')
@@ -41,7 +41,13 @@ async def generate(text, instruction=None, sources=None):
     else:return FALLBACK
     model=os.getenv('LLM_MODEL','@cf/qwen/qwen3.8-27b')
     payload={'model':model,'messages':[{'role':'system','content':instruction or PROMPT}] + ([] if instruction else CURRENT_HISTORY.get()) + [{'role':'user','content':text+'\n/no_think'}],'max_tokens':1200,'temperature':0.5}
-    if provider=='cloudflare':payload['reasoning_effort']='low'
+    if provider=='cloudflare':
+        if response_schema is None or 'qwen' in model:
+            payload['reasoning_effort']='low'
+        if response_schema is not None:
+            payload['response_format']={'type':'json_schema','json_schema':{'name':'group_summary','strict':True,'schema':response_schema}}
+            if 'gemma-4' in model:
+                payload['chat_template_kwargs']={'enable_thinking':False}
     try:
         async with httpx.AsyncClient(timeout=18,follow_redirects=False) as client:
             # One bounded retry for a transient gateway failure; no retry on quota/auth errors.
@@ -128,3 +134,27 @@ async def respond(request:Request,authorization:str=Header(default='')):
                 HISTORY.pop(next(iter(HISTORY)))
             HISTORY[request.conversation] = (now + 300, (previous + [{'role':'user','content':request.text},{'role':'assistant','content':answer}])[-4:])
         return {'answer':answer,'mode':'generated-or-fallback'}
+
+# Group archive remains in the gateway SQLite store; this endpoint is stateless.
+from backend.summarization import SummaryRequest, SUMMARY_SCHEMA, summarize as summarize_group
+summary_gate = asyncio.Semaphore(1)
+
+async def generate_summary(text, instruction=None):
+    return await generate(text, instruction=instruction, response_schema=SUMMARY_SCHEMA)
+
+@app.post('/summarize')
+async def summarize_endpoint(request:SummaryRequest,authorization:str=Header(default='')):
+    if not secrets.compare_digest(authorization,'Bearer '+TOKEN):
+        raise HTTPException(401)
+    if os.getenv('SUMMARIES_ENABLED') != 'true':
+        raise HTTPException(403)
+    if summary_gate.locked():
+        raise HTTPException(429)
+    async with summary_gate:
+        try:
+            answer = await asyncio.wait_for(summarize_group(request, generate_summary), timeout=235)
+            return {'answer':answer}
+        except (TimeoutError, ValueError, TypeError, KeyError):
+            # Only a fixed code; no prompt text, member IDs, token or provider body.
+            print('summary_failed', flush=True)
+            raise HTTPException(503, detail='summary_unavailable')

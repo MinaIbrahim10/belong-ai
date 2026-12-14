@@ -40,3 +40,7 @@ Production: obtain explicit BELONG administrator approval and announce the bot/p
 ## Link from one phone
 
 On a trusted host, while paused and waiting for linking, run `python deployment/admin.py pair` in a private interactive terminal. Enter the test account number with country code and digits only. Read the returned code privately and enter it in WhatsApp Linked devices > Link a device > Link with phone number instead. Keep this terminal and the management port private. Never run the pairing command in a recorded notebook or shared terminal. If pairing fails, inspect the account on the phone before restarting. This path is not yet verified with a live account.
+
+## Optional consented group summarization
+
+See [group summary deployment and privacy guide](GROUP_SUMMARIES.md). This feature is off by default; legacy enrolled groups do not gain passive collection. Deployment must reconcile uncommitted live source first.
