@@ -34,10 +34,12 @@ const summaryArchive=new SummaryStore(store,{retentionDays:env.SUMMARY_RETENTION
 const summaries=new Summaries({archive:summaryArchive,enrollment:summaryEnrollment,groups,baseGroups,limiter,enabled:env.SUMMARIES_ENABLED==='true',timeZone:env.SUMMARY_TIMEZONE||'Asia/Damascus',adminIds:(env.SUMMARY_ADMIN_IDS||'').split(',').filter(Boolean)});
 setInterval(()=>summaryArchive.clean(),60000).unref();
 function authorized(req){const a=Buffer.from(req.headers.authorization||''),b=Buffer.from('Bearer '+env.ADMIN_TOKEN);return a.length===b.length&&timingSafeEqual(a,b);}
+const inboundDiagnostics={events:0,notify:0,append:0,group:0,own:0,fresh:0,stale:0};
 const server=createServer(async(req,res)=>{
  res.setHeader('Cache-Control','no-store');
  if(req.url==='/healthz'){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({alive:true,connected,paused:store.paused()}));}
  if(!authorized(req)){res.writeHead(401);return res.end();}
+if(req.method==='GET'&&req.url==='/diagnostics/inbound'){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify(inboundDiagnostics));}
  if(req.method==='POST'&&req.url==='/pair'){
   if(!store.paused()||!qr||!socket||connected||stopped||pairingRequested){res.writeHead(409);return res.end('Pairing session unavailable');}
   let number='';
@@ -92,7 +94,7 @@ async function connect(){
    clearTimeout(timer);timer=setTimeout(()=>connect().catch(()=>{stopped=true;log('connect_failed');}),delay);log('reconnecting');
   }
  });
- current.ev.on('messages.upsert',({messages,type})=>{if(store.paused())for(const m of messages)enrollment.accept(m,type);});
+ current.ev.on('messages.upsert',({messages,type})=>{inboundDiagnostics.events++;if(type==='notify')inboundDiagnostics.notify++;if(type==='append')inboundDiagnostics.append++;for(const m of messages){if(m.key?.remoteJid?.endsWith('@g.us'))inboundDiagnostics.group++;if(m.key?.fromMe)inboundDiagnostics.own++;const age=Date.now()-Number(m.messageTimestamp)*1000;if(Number.isFinite(age)&&age>=-30000&&age<=120000)inboundDiagnostics.fresh++;else inboundDiagnostics.stale++;}if(store.paused())for(const m of messages)enrollment.accept(m,type);});
  current.ev.on('messages.delete',update=>{if(!summaries.enabled||!update.keys)return;for(const key of update.keys)if(typeof key.remoteJid==='string'&&typeof key.id==='string'){try{summaryArchive.deleteMessage(key.remoteJid,key.id);}catch{log('summary_delete_failed');}}});
  current.ev.on('messages.upsert',createHandler({current,groups,store,limiter,
   summaries,summarize:payload=>summaryCall(env.BACKEND_URL||'http://backend:8000',env.INTERNAL_TOKEN,payload),
