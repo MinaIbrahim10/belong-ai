@@ -2,7 +2,7 @@ import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {extract} from './policy.js';
 export class Enrollment {
  constructor(clock=Date.now){this.clock=clock;this.pending=null;this.result=null;}
- start(){this.pending={code:randomBytes(12).toString('hex'),until:this.clock()+300000};this.result=null;return this.pending;}
+ start(purpose='chat'){if(!['chat','summary'].includes(purpose))throw Error('invalid_purpose');this.pending={purpose,code:randomBytes(12).toString('hex'),until:this.clock()+300000};this.result=null;return this.pending;}
  active(){if(this.pending&&this.pending.until<=this.clock())this.pending=null;return !!this.pending;}
  accept(m,type){
   if(!this.active()||type!=='notify'||m.key?.fromMe||!m.key?.remoteJid?.endsWith('@g.us'))return false;

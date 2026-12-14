@@ -18,4 +18,6 @@ jobs:
       - run: pip install -r backend/requirements.txt
       - run: python -m pytest -q tests
       - run: python tests/smoke.py
+      - run: python tests/summary_smoke.py
       - run: cp .env.example .env && docker compose config --quiet
+      - run: docker compose build backend gateway
