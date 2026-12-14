@@ -101,7 +101,7 @@ const blocked=this.archive.takeSummaryBudget(g,m.key.participant,this.limits);if
    const stats=this.archive.stats(g);
    const answer=`ملخص من ${bounded.length} رسالة منقحة متاحة بس. السجل جزئي وقد لا يغطي كل الفترة او العدد المطلوب. بدأ التسجيل ${new Date(state.consent_at).toISOString()} وآخر رسالة متاحة ${new Date(stats.newest).toISOString()}.\nما بكشف ولا بخمن هويات السيكرت سانتا.\n\n${result}`;
    this.archive.cache(g,key,answer,state.epoch);await reply(answer);
-  }catch{log('summary_failed');await reply('ما قدرت كمل التلخيص هلق. جرب بعد شوي.');}finally{this.running=false;}
+  }catch(error){const code=['unsafe_summary','unsafe_attribution','unknown_attribution_evidence','summary_backend_unavailable','invalid_summary'].includes(error?.message)?error.message:'validation';log('summary_failed_'+code);await reply('ما قدرت كمل التلخيص هلق. جرب بعد شوي.');}finally{this.running=false;}
   return true;
  }
 }

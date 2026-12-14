@@ -219,7 +219,9 @@ async def summarize_endpoint(request:SummaryRequest,authorization:str=Header(def
         try:
             answer = await asyncio.wait_for(summarize_group(request, generate_summary), timeout=235)
             return {'answer':answer}
-        except (TimeoutError, ValueError, TypeError, KeyError):
+        except (TimeoutError, ValueError, TypeError, KeyError) as error:
             # Only a fixed code; no prompt text, member IDs, token or provider body.
-            print('summary_failed', flush=True)
+            known = {'missing summary','invalid summary schema','invalid item','unsafe item','unsupported evidence','non-contracting summary reduction','summary budget exceeded'}
+            code = str(error).replace(' ','_') if str(error) in known else ('timeout' if isinstance(error,TimeoutError) else 'invalid_json' if isinstance(error,json.JSONDecodeError) else 'validation')
+            print('summary_failed_'+code, flush=True)
             raise HTTPException(503, detail='summary_unavailable')
