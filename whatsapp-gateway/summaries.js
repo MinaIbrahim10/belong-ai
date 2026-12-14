@@ -9,12 +9,13 @@ export class Summaries {
  }
  start(){if(!this.enabled)throw Error('feature_disabled');for(const [g,p] of this.pending)if(p.until<=this.clock())this.pending.delete(g);return this.enrollment.start('summary');}
  async admin(current,group,sender){
-  if(this.adminIds.size&&!this.adminIds.has(normalize(sender)))return false;
+  if(this.adminIds.size&&!this.adminIds.has(normalize(sender))){this.lastAdminFailure='operator_admin_allowlist';return false;}
   try{const metadata=await current.groupMetadata(group);
    // A community parent/announcement channel is not implicitly an ordinary subgroup.
-   if(metadata.isCommunity||metadata.isCommunityAnnounce)return false;
-   return metadata.participants.some(p=>[p.id,p.lid,p.phoneNumber].filter(Boolean).map(normalize).includes(normalize(sender))&&['admin','superadmin'].includes(p.admin));
-  }catch{return false;}
+   if(metadata.isCommunity||metadata.isCommunityAnnounce){this.lastAdminFailure='ordinary_subgroup_required';return false;}
+   const verified=metadata.participants.some(p=>[p.id,p.lid,p.phoneNumber].filter(Boolean).map(normalize).includes(normalize(sender))&&['admin','superadmin'].includes(p.admin));
+   if(!verified)this.lastAdminFailure='current_group_admin_required';return verified;
+  }catch{this.lastAdminFailure='group_metadata_unavailable';return false;}
  }
  async send(current,g,text){const result=await current.sendMessage(g,{text});if(result?.key?.id)this.archive.store.remember(hash(g+':'+result.key.id));}
  async control(current,m,type){
@@ -26,7 +27,14 @@ export class Summaries {
   const command=text.match(/^\/belong summary (off|status|delete|unenroll)$/i);
   if(!enrolling&&!consenting&&!command)return false;
   if(!this.limiter.take('summary-admin:'+hash(g+':'+sender),10,60000)||!this.limiter.take('summary-admin-group:'+hash(g),30,60000))return true;
-  if(!await this.admin(current,g,sender))return true;
+  if(!await this.admin(current,g,sender)){
+   if(enrolling&&text==='/belong enroll '+this.enrollment.pending?.code){
+    this.lastAttempt={time:this.clock(),reason:this.lastAdminFailure||'group_admin_verification_failed'};
+    await this.send(current,g,this.lastAdminFailure==='group_metadata_unavailable'?'وصل الامر بس ما قدرت اتحقق من صلاحيات الادمن هلق. ما تم تفعيل الجمع.':'وصل امر التسجيل بس لازم يبعته ادمن هالجروب نفسه. ما تم تفعيل جمع الرسائل.');
+   }
+   return true;
+  }
+  if(enrolling)this.lastAttempt={time:this.clock(),reason:'admin_verified'};
   if(enrolling){
    if(this.archive.state(g)?.enabled){await this.send(current,g,'التلخيص مفعل مسبقا.');return true;}
    if(!this.enrollment.accept(m,type))return true;

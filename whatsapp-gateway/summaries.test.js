@@ -23,7 +23,7 @@ function fixture(t){const dir=mkdtempSync(join(tmpdir(),'belong-summary-'));let 
 
 test('summary enrollment reuses challenge but requires current subgroup admin and separate informed consent',async t=>{const f=fixture(t);const {code}=f.service.start();
  await f.service.control(f.current,f.event('/belong enroll '+code,'bad',OTHER,MEMBER).messages[0],'notify');assert.equal(f.archive.state(OTHER),undefined);
- await f.service.control(f.current,f.event('/belong enroll '+code,'ok',OTHER).messages[0],'notify');assert.equal(f.archive.state(OTHER).enabled,0);assert.ok(f.groups.has(OTHER));assert.equal(f.groups.has('community@g.us'),false);assert.match(f.out[0].text,/Cloudflare/);
+ await f.service.control(f.current,f.event('/belong enroll '+code,'ok',OTHER).messages[0],'notify');assert.equal(f.archive.state(OTHER).enabled,0);assert.ok(f.groups.has(OTHER));assert.equal(f.groups.has('community@g.us'),false);assert.ok(f.out.some(m=>m.text.includes('Cloudflare')));assert.match(f.out[0].text,/ادمن/);
  f.service.collect(f.current,f.event('no consent','before',OTHER).messages[0],'notify');assert.equal(f.archive.stats(OTHER).count,0);
  const nonce=f.service.pending.get(hash(OTHER)).code;
  await f.service.control(f.current,f.event('/belong consent '+nonce,'untrusted',OTHER,MEMBER).messages[0],'notify');assert.equal(f.archive.state(OTHER).enabled,0);

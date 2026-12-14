@@ -10,6 +10,9 @@ import {SummaryStore} from './summary-store.js';
 import {Summaries,summaryCall} from './summaries.js';
 import {eligible,extract,hash,Limiter,backendCall,reconnectDelay} from './policy.js';
 process.umask(0o077);
+// Some protocol dependencies bypass pino and print cryptographic session objects.
+// Service diagnostics use only the fixed structured log() events below.
+for(const method of ['log','info','warn','error','debug','trace','dir'])console[method]=()=>{};
 const env=process.env;
 for(const k of ['INTERNAL_TOKEN','ADMIN_TOKEN'])if((env[k]||'').length<32)throw Error(k+' requires 32+ characters');
 if(env.INTERNAL_TOKEN===env.ADMIN_TOKEN)throw Error('Use distinct tokens');
@@ -53,7 +56,7 @@ const server=createServer(async(req,res)=>{
  }
  if(req.method==='GET'&&req.url==='/qr'&&qr){res.setHeader('Content-Type','image/png');return res.end(await QRCode.toBuffer(qr));}
  if(req.method==='POST'&&req.url==='/summary/enroll'){if(!connected||stopped||store.paused()||!summaries.enabled){res.writeHead(409);return res.end('active linked gateway and feature flag required');}res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(summaries.start()));}
- if(req.method==='GET'&&req.url==='/summary/enrollment'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(summaryEnrollment.status()));}
+ if(req.method==='GET'&&req.url==='/summary/enrollment'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify({...summaryEnrollment.status(),last_attempt:summaries.lastAttempt||null}));}
  if(req.method==='POST'&&req.url==='/enroll'){if(!store.paused()){res.writeHead(409);return res.end('pause first');}res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(enrollment.start()));}
  if(req.method==='GET'&&req.url==='/enrollment'){res.setHeader('Content-Type','application/json');return res.end(JSON.stringify(enrollment.status()));}
  if(req.method==='POST'&&req.url==='/pause'){store.pause(true);res.end('paused');return;}
