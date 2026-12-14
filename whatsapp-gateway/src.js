@@ -1,4 +1,4 @@
-import makeWASocket,{DisconnectReason} from '@whiskeysockets/baileys';
+import makeWASocket,{DisconnectReason,fetchLatestBaileysVersion} from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import {createServer} from 'node:http';
@@ -21,6 +21,7 @@ const silent=pino({level:'silent'});
 const log=event=>process.stdout.write(JSON.stringify({time:new Date().toISOString(),event})+'\n');
 let pairingRequested=false;
 let socket,qr=null,connected=false,stopped=false,attempt=0,timer;
+let compatibleVersion;
 const cleaner=setInterval(()=>store.clean(),60000);cleaner.unref();
 const limiter=new Limiter();
 const enrollment=new Enrollment();
@@ -65,7 +66,13 @@ async function connect(){
  if(stopped)return;
  pairingRequested=false;
  const {state,saveCreds}=store.auth();
- socket=makeWASocket({auth:state,logger:silent,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,markOnlineOnConnect:false,shouldIgnoreJid:jid=>jid.endsWith('@g.us')&&!groups.has(jid)&&!enrollment.active()&&!summaryEnrollment.active(),getMessage:async()=>undefined});
+ if(!compatibleVersion){
+  const result=await fetchLatestBaileysVersion();
+  if(!result.isLatest||!Array.isArray(result.version)||result.version.length!==3||!result.version.every(Number.isSafeInteger))throw Error('compatible_version_unavailable');
+  compatibleVersion=result.version;
+ }
+
+ socket=makeWASocket({version:compatibleVersion,auth:state,logger:silent,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,markOnlineOnConnect:false,shouldIgnoreJid:jid=>jid.endsWith('@g.us')&&!groups.has(jid)&&!enrollment.active()&&!summaryEnrollment.active(),getMessage:async()=>undefined});
  const current=socket;
  current.ev.on('creds.update',()=>{try{saveCreds();}catch{store.pause(true);stopped=true;current.end(undefined);log('session_save_failed');}});
  current.ev.on('connection.update',u=>{
@@ -75,6 +82,8 @@ async function connect(){
   if(u.connection==='close'){
    connected=false;qr=null;if(stopped)return;
    const code=u.lastDisconnect?.error?.output?.statusCode;
+   if(Number.isInteger(code))log('connection_closed_status_'+code);
+   if(code===405){stopped=true;store.pause(true);log('compatible_client_rejected');return;}
    const delay=reconnectDelay(code,attempt++);
    if(delay===null||attempt>10){stopped=true;store.pause(true);log('manual_reconnect_required');return;}
    clearTimeout(timer);timer=setTimeout(()=>connect().catch(()=>{stopped=true;log('connect_failed');}),delay);log('reconnecting');
